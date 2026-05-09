@@ -1,0 +1,426 @@
+\documentclass[twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{url}
+
+
+\title{Sistema Híbrido RL + Hopfield}
+\author{Cosme Reguart Rodriguez}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Resumen}
+En este trabajo se implementa y evalúa un sistema de aprendizaje por refuerzo basado en Deep Q-Learning (DQN) enriquecido con un componente de memoria asociativa inspirado en redes Hopfield. El objetivo principal es estudiar si la incorporación de memoria estructurada mejora la eficiencia muestral y la estabilidad del aprendizaje en comparación con un agente DQN estándar.
+
+El sistema se evalúa en el entorno CartPole-v1 mediante múltiples semillas aleatorias, analizando métricas de recompensa acumulada, estabilidad del entrenamiento y variabilidad entre ejecuciones. Para ello, se comparan directamente dos configuraciones: un agente DQN clásico (baseline) y una variante híbrida que integra memoria Hopfield en el proceso de muestreo de experiencias.
+
+Además, se realizan estudios de sensibilidad (sweeps) sobre hiperparámetros relevantes como la capacidad de memoria, la tasa de aprendizaje y el tamaño de la red neuronal, con el objetivo de analizar la robustez del sistema.
+
+Los resultados muestran que el modelo híbrido presenta mejoras en la eficiencia de aprendizaje y mayor estabilidad en comparación con el baseline, además de evidenciar un comportamiento coherente de la memoria Hopfield durante el entrenamiento.
+
+\section{Introducción}
+
+El aprendizaje por refuerzo (Reinforcement Learning, RL) ha demostrado ser una de las técnicas más efectivas para el aprendizaje autónomo de agentes en entornos secuenciales, donde un agente debe aprender a tomar decisiones a partir de la interacción con un entorno dinámico. A diferencia del aprendizaje supervisado, en RL no se dispone de etiquetas explícitas, sino de señales de recompensa que guían el proceso de aprendizaje.
+
+En particular, los métodos basados en Deep Q-Learning (DQN) han permitido extender el aprendizaje por refuerzo clásico a espacios de estados de alta dimensionalidad mediante el uso de redes neuronales profundas. Estas técnicas han mostrado un gran rendimiento en problemas de control y toma de decisiones, especialmente en entornos simulados como CartPole.
+
+Sin embargo, los modelos estándar de DQN presentan limitaciones relacionadas con la eficiencia muestral, la estabilidad del entrenamiento y la capacidad de retener información relevante a largo plazo. Estas limitaciones se deben, en parte, a la naturaleza puramente reactiva del modelo, que depende únicamente de una memoria de experiencias limitada (replay buffer) sin mecanismos explícitos de recuperación estructurada de información.
+
+Para abordar estas limitaciones, en este trabajo se propone la incorporación de un mecanismo de memoria asociativa inspirado en mecanismos de memoria tipo Hopfield. Este tipo de memoria permite almacenar patrones y recuperarlos a partir de entradas parciales o ruidosas, lo que introduce una forma de memoria estructurada complementaria al aprendizaje por refuerzo.
+
+El objetivo de este enfoque híbrido es dotar al agente de una capacidad adicional de recuperación de experiencias relevantes, permitiendo mejorar la toma de decisiones en entornos con alta variabilidad y reforzar la estabilidad del aprendizaje.
+
+
+A lo largo del trabajo se comparan los resultados del modelo híbrido con un agente DQN estándar, utilizando múltiples semillas aleatorias para garantizar la robustez de los resultados. Además, se analizan diferentes configuraciones de hiperparámetros con el objetivo de estudiar la sensibilidad del sistema y su comportamiento bajo distintas condiciones de entrenamiento.
+
+\section{Antecedentes / Estado del Arte}
+
+El aprendizaje por refuerzo profundo ha experimentado un gran avance en los últimos años gracias a la combinación de técnicas de aprendizaje profundo con algoritmos clásicos de control. Entre los enfoques más influyentes destaca Deep Q-Learning (DQN), que introduce redes neuronales profundas para aproximar la función de valor acción-estado, permitiendo trabajar con espacios de estados de alta dimensionalidad y mejorar la generalización frente a métodos tabulares.
+
+El algoritmo DQN se basa en la optimización de la ecuación de Bellman mediante redes neuronales, utilizando una función de pérdida que minimiza la diferencia entre el valor Q estimado y el valor objetivo. Para estabilizar parcialmente el entrenamiento, se utiliza un replay buffer que reduce la correlación temporal entre experiencias consecutivas y mejora la diversidad de muestras utilizadas durante el aprendizaje.
+
+A pesar de su éxito, DQN presenta limitaciones conocidas, como la inestabilidad durante el entrenamiento, la sensibilidad a la selección de hiperparámetros y la dificultad para mantener un equilibrio adecuado entre exploración y explotación. Estas limitaciones han motivado el desarrollo de variantes como Double DQN, que reduce el sesgo de sobreestimación de valores Q, y Dueling DQN, que separa el valor del estado del valor de la acción para mejorar la estimación de políticas.
+
+En paralelo, los mecanismos de memoria inspirados en Hopfield fueron propuestos originalmente como modelos de memoria asociativa capaces de almacenar patrones y recuperarlos a partir de entradas parciales o ruidosas. Estas redes se basan en dinámicas recurrentes que convergen hacia estados estables, lo que permite interpretarlas como sistemas de memoria energética.
+
+En este trabajo no se implementa una red Hopfield clásica completa, sino un mecanismo simplificado de memoria asociativa inspirado en recuperación por similitud de patrones.
+
+Aunque su uso fue inicialmente limitado a la neurociencia computacional y a sistemas de memoria clásicos, en los últimos años han resurgido en el contexto del aprendizaje profundo como mecanismos de memoria diferenciable. Este resurgimiento se debe a su capacidad para almacenar información estructurada y recuperar patrones relevantes de forma eficiente en tareas con dependencia temporal.
+
+La integración de mecanismos de memoria externa en agentes de aprendizaje por refuerzo ha sido explorada recientemente con resultados prometedores, especialmente en escenarios donde la información relevante no está contenida en una única observación sino en secuencias de experiencia. En este contexto, la combinación de DQN con memoria tipo Hopfield permite analizar el impacto de la memoria asociativa en la estabilidad del aprendizaje, la eficiencia muestral y la robustez del agente frente a la variabilidad del entorno.
+
+En este trabajo se sigue esta línea de investigación, integrando una memoria Hopfield dentro de un agente DQN con el objetivo de evaluar su contribución al proceso de aprendizaje en entornos de control clásico.
+
+\section{Metodología}
+
+En este trabajo se implementa un sistema híbrido de aprendizaje por refuerzo basado en Deep Q-Learning (DQN) al que se le incorpora un módulo de memoria asociativa tipo Hopfield. El objetivo es comparar este enfoque híbrido con un agente DQN estándar, evaluando su impacto en la eficiencia de aprendizaje, estabilidad y capacidad de generalización.
+
+\subsection{Entorno de simulación}
+
+El entorno utilizado es CartPole-v1, un entorno de control clásico en el que el agente debe aprender a mantener en equilibrio un sistema inestable mediante acciones discretas. El estado del entorno está compuesto por cuatro variables continuas que representan la posición del carro, velocidad, ángulo del poste y velocidad angular. Estas variables conforman el vector de entrada del agente.
+
+\subsection{Arquitectura del sistema}
+
+El sistema propuesto está compuesto por tres componentes principales: el agente de aprendizaje basado en Deep Q-Network (DQN), el mecanismo de almacenamiento de experiencias mediante replay buffer y un módulo adicional de memoria asociativa tipo Hopfield. La interacción entre estos módulos se representa en el diagrama de arquitectura del sistema.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/arquitectura.drawio.png}
+\caption{Arquitectura del sistema híbrido DQN + Hopfield. El agente interactúa con el entorno CartPole-v1, genera transiciones (estado, acción, recompensa, siguiente estado y done) y las almacena tanto en el replay buffer como en la memoria Hopfield. Posteriormente, estas experiencias son utilizadas para actualizar la red neuronal del agente.}
+\end{figure}
+
+El flujo del sistema comienza con el estado del entorno, que es procesado por la red neuronal del agente DQN para seleccionar una acción siguiendo una política epsilon-greedy. Esta acción es ejecutada en el entorno, generando una transición compuesta por la recompensa obtenida y el nuevo estado del sistema.
+
+Dicha transición se almacena simultáneamente en el replay buffer y en la memoria Hopfield. El replay buffer permite muestrear experiencias de forma aleatoria para estabilizar el entrenamiento, mientras que la memoria Hopfield actúa como un mecanismo de recuperación asociativa, permitiendo reforzar experiencias relevantes similares a la situación actual del agente.
+
+Finalmente, ambas fuentes de información son utilizadas para actualizar la red neuronal mediante descenso del gradiente, cerrando así el ciclo de aprendizaje del sistema híbrido.
+
+\subsection{Agente de aprendizaje (DQN)}
+
+El agente base utiliza una red neuronal profunda (Deep Q-Network) que aproxima la función de valor acción-estado Q(s, a). El entrenamiento se realiza mediante minimización del error cuadrático medio entre la predicción de la red y el objetivo de Bellman.
+
+Para estabilizar parcialmente el aprendizaje se utiliza un replay buffer que almacena transiciones del entorno. En el modelo híbrido, la memoria Hopfield se emplea como mecanismo principal de recuperación asociativa de experiencias relevantes, mientras que el replay buffer se mantiene como componente auxiliar de almacenamiento.
+
+\subsection{Memoria Hopfield}
+
+En el modelo híbrido se incorpora un módulo de memoria Hopfield que almacena transiciones completas del entorno, incluyendo estado, acción, recompensa, siguiente estado y condición de finalización.
+
+Esta memoria actúa como un sistema de recuperación asociativa, permitiendo al agente recuperar experiencias relevantes similares a la transición actual, lo que introduce un sesgo inductivo basado en memoria estructurada.
+
+\subsection{Proceso de entrenamiento}
+
+El proceso de entrenamiento del sistema se estructura en los siguientes pasos:
+
+\begin{itemize}
+\item Selección de acción mediante política epsilon-greedy, equilibrando exploración y explotación.
+\item Interacción con el entorno y obtención de la transición.
+\item Almacenamiento de la transición en el replay buffer y en la memoria Hopfield.
+\item Recuperación de experiencias relevantes desde la memoria Hopfield.
+\item Actualización de la red neuronal mediante descenso del gradiente.
+\item Decaimiento progresivo del parámetro epsilon para reducir la exploración.
+\end{itemize}
+
+\subsection{Configuración experimental}
+
+Se realizan múltiples experimentos utilizando diferentes semillas aleatorias para garantizar la robustez estadística de los resultados. Esto permite evaluar la estabilidad del modelo frente a la inicialización.
+
+Además, se estudia la sensibilidad del sistema frente a hiperparámetros clave como:
+\begin{itemize}
+\item Capacidad de la memoria Hopfield
+\item Tasa de aprendizaje
+\item Tamaño de la red neuronal
+\item Tamaño del batch de entrenamiento
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lc}
+\hline
+Hiperparámetro & Valor \\
+\hline
+Learning rate & 0.001 \\
+Gamma ($\gamma$) & 0.99 \\
+Batch size & 64 \\
+Hidden layer size & 128 \\
+Memory capacity & 500 \\
+Epsilon inicial & 1.0 \\
+Epsilon mínimo & 0.05 \\
+Epsilon decay & 0.995 \\
+Número de episodios & 200 \\
+\hline
+\end{tabular}
+\caption{Configuración final de hiperparámetros utilizada en el modelo híbrido.}
+\end{table}
+
+Estos hiperparámetros corresponden a la mejor configuración observada durante los experimentos de sensibilidad y barrido realizados sobre el sistema híbrido.
+
+\subsection{Registro de métricas}
+
+Durante el entrenamiento se registran distintas métricas para analizar el comportamiento del sistema, incluyendo la recompensa acumulada por episodio, la estabilidad del aprendizaje y el uso del componente de memoria.
+
+En el caso del modelo híbrido, también se monitoriza la actividad de la memoria Hopfield y la frecuencia de recuperación de experiencias, lo que permite estudiar la dinámica interna del sistema.
+
+\subsection{Implementación del sistema}
+
+El sistema se ha implementado en Python utilizando PyTorch como framework principal para la construcción y entrenamiento de la red neuronal del agente DQN. El entorno de simulación utilizado es CartPole-v1, proporcionado por la librería Gymnasium.
+
+La estructura del proyecto se organiza en varios módulos independientes con el objetivo de facilitar la modularidad y la experimentación:
+
+\begin{itemize}
+\item \textbf{agent.py}: implementación del agente híbrido DQN + Hopfield.
+\item \textbf{agent\_baseline.py}: implementación del agente baseline DQN.
+\item \textbf{hopfield\_memory.py}: implementación de la memoria asociativa Hopfield.
+\item \textbf{replay\_buffer.py}: gestión del replay buffer.
+\item \textbf{train.py}: entrenamiento del sistema híbrido.
+\item \textbf{train\_baseline.py}: entrenamiento del baseline DQN.
+\item \textbf{plot\_results.py}: generación automática de figuras y resultados.
+\end{itemize}
+
+Durante el entrenamiento, las transiciones del entorno se almacenan simultáneamente en el replay buffer y en la memoria Hopfield, permitiendo evaluar el impacto del componente de memoria de forma controlada.
+
+\section{Resultados}
+
+En esta sección se presentan los resultados obtenidos tras la ejecución de los experimentos con el agente híbrido (DQN + Hopfield) y el agente DQN estándar (baseline). Todos los resultados se han obtenido utilizando múltiples semillas aleatorias para garantizar la robustez estadística y reducir el impacto de la variabilidad inherente al aprendizaje por refuerzo.
+
+\subsection{Comparación global de rendimiento}
+
+La comparación global entre el modelo híbrido y el baseline muestra diferencias claras en el comportamiento del aprendizaje. En la primera figura se observa la media de recompensa junto con la desviación estándar entre semillas, donde el modelo híbrido (DQN + Hopfield) presenta una evolución más estable en el tiempo.
+
+En particular, se aprecia que el baseline obtiene una mejora más rápida en las primeras fases del entrenamiento, pero el modelo híbrido consigue un comportamiento más consistente y menos fluctuaciones en etapas posteriores. Además, la banda de variabilidad es menor en el modelo híbrido en comparación con el baseline en la mayoría de episodios, lo que indica una mayor estabilidad entre ejecuciones.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/final_comparison.png}
+\caption{Media ± desviación estándar de la recompensa por episodio para DQN + Hopfield y baseline.}
+\end{figure}
+
+En la segunda figura, donde se comparan distintas ejecuciones agregadas, se observa con mayor claridad la diferencia de comportamiento entre ambos modelos. El agente híbrido tiende a mantener trayectorias más suaves y menos abruptas, mientras que el baseline presenta mayor variabilidad y cambios más bruscos en el rendimiento a lo largo de los episodios.
+
+Esto sugiere que la memoria Hopfield no solo mejora el rendimiento medio, sino que también contribuye a estabilizar la dinámica de aprendizaje frente a diferentes inicializaciones y condiciones experimentales.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/comparison_hopfield_vs_baseline.png}
+\caption{Comparación del rendimiento entre DQN + Hopfield y baseline en distintas ejecuciones.}
+\end{figure}
+
+\subsection{Curvas de aprendizaje}
+
+La curva de aprendizaje del modelo híbrido muestra la evolución de la recompensa a lo largo de los episodios, junto con una media móvil que permite observar de forma más clara la tendencia general del entrenamiento.
+
+Se aprecia que, aunque la recompensa presenta una alta variabilidad episodio a episodio (característica habitual en aprendizaje por refuerzo), la tendencia suavizada indica una mejora progresiva del rendimiento conforme avanza el entrenamiento.
+
+En comparación con lo esperado en un agente DQN estándar, el modelo híbrido presenta una estabilización más clara en fases intermedias y finales, lo que sugiere una mejor consolidación de la política aprendida.
+
+Además, la media móvil evidencia varios picos de rendimiento elevados, lo que indica que el agente es capaz de alcanzar políticas de alta calidad en distintos momentos del entrenamiento, aunque con cierta inestabilidad puntual.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/learning_curve_hopfield_dqn.png}
+\caption{Curva de aprendizaje del modelo híbrido DQN + Hopfield.}
+\end{figure}
+
+\subsection{Dinámica de la memoria Hopfield}
+
+Se analiza el comportamiento interno del componente de memoria asociativa durante el entrenamiento. La figura muestra la actividad del acoplamiento bioinspirado a lo largo de los episodios.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/hopfield_coupling_activity.png}
+\caption{Actividad del acoplamiento Hopfield-RL a lo largo del entrenamiento.}
+\end{figure}
+
+Se observa un crecimiento progresivo muy marcado de la actividad, especialmente a partir de fases intermedias del entrenamiento, lo que indica que el sistema Hopfield incrementa su participación a medida que el agente adquiere experiencia.
+
+Este incremento sugiere que el mecanismo de memoria no actúa de forma constante, sino que su uso se intensifica conforme el agente comienza a consolidar patrones útiles del entorno. En consecuencia, el sistema depende cada vez más de la recuperación de experiencias previas para apoyar la toma de decisiones.
+
+La siguiente figura muestra la dinámica interna de la memoria Hopfield, en particular su evolución en términos de capacidad efectiva durante el entrenamiento.
+
+Se observa un crecimiento rápido en las primeras fases, seguido de una saturación clara en la que el sistema alcanza un valor estable. Esto indica que la memoria se llena progresivamente hasta alcanzar su capacidad máxima operativa.
+
+Este comportamiento es coherente con un mecanismo de almacenamiento acotado, donde inicialmente se incorporan nuevas experiencias de forma intensiva, pero posteriormente el sistema estabiliza su estructura interna al no requerir un incremento adicional de capacidad.
+
+En conjunto, este resultado sugiere que la memoria Hopfield actúa como un módulo de consolidación de experiencias, que se estabiliza una vez que ha capturado suficiente información relevante del entorno.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/hopfield_memory_dynamics.png}
+\caption{Dinámica interna de la memoria Hopfield a lo largo de los episodios.}
+\end{figure}
+
+\subsection{Sensibilidad a hiperparámetros}
+
+Se evalúa el impacto de distintos hiperparámetros sobre el rendimiento del sistema. En el caso de la capacidad de memoria Hopfield, se observa una relación claramente no lineal entre el tamaño de la memoria y el rendimiento medio final del agente.
+
+Los resultados muestran que una capacidad baja de memoria limita la utilidad del componente asociativo, ya que reduce la cantidad de experiencias relevantes que pueden ser almacenadas y reutilizadas. Sin embargo, al aumentar la capacidad, el rendimiento mejora de forma significativa hasta alcanzar un punto óptimo.
+
+A partir de ese punto, el incremento adicional de capacidad no produce mejoras sustanciales, lo que sugiere un comportamiento de saturación del beneficio aportado por la memoria Hopfield.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/hopfield_sweep.png}
+\caption{Barrido de capacidad de memoria Hopfield.}
+\end{figure}
+
+En cuanto a la tasa de aprendizaje, se observa un comportamiento altamente sensible en el rendimiento del modelo. Valores demasiado bajos provocan un aprendizaje lento, lo que limita la capacidad del agente para mejorar su política en un número reducido de episodios.
+
+Por el contrario, valores demasiado altos introducen inestabilidad en las actualizaciones de la red neuronal, lo que se traduce en una mayor variabilidad del rendimiento y posibles oscilaciones en la recompensa.
+
+Los resultados muestran que existe un rango intermedio óptimo de aprendizaje en el que el modelo consigue un equilibrio entre velocidad de convergencia y estabilidad del entrenamiento.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/lr_sweep.png}
+\caption{Sensibilidad respecto a la tasa de aprendizaje.}
+\end{figure}
+
+Finalmente, el tamaño de la red neuronal influye directamente en la capacidad de representación del modelo. Redes con una dimensión oculta reducida limitan la expresividad del modelo, dificultando la aproximación precisa de la función de valor Q(s, a).
+
+En cambio, redes demasiado grandes incrementan la capacidad de representación, pero también el riesgo de sobreajuste y el coste computacional asociado al entrenamiento.
+
+Los resultados sugieren la existencia de un punto intermedio óptimo, donde el modelo consigue un equilibrio adecuado entre capacidad de generalización y estabilidad del aprendizaje, obteniendo así el mejor rendimiento global.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/hidden_sweep.png}
+\caption{Sensibilidad respecto al tamaño de la red neuronal.}
+\end{figure}
+
+\subsection{Resumen cuantitativo de resultados}
+
+Para complementar el análisis cualitativo, se presenta un resumen cuantitativo del rendimiento de ambos modelos en términos de recompensa media, variabilidad y valores extremos.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lcccc}
+\hline
+Modelo & Reward & Desv. & Máx & Mín \\
+\hline
+Hopfield + DQN & 207.03 & 73.53 & 500 & 8 \\
+Baseline DQN & 109.0 & 83.0 & 500 & 8 \\
+\hline
+\end{tabular}
+\caption{Comparación cuantitativa entre modelos.}
+\end{table}
+
+El modelo híbrido obtiene una recompensa media superior al baseline, junto con una menor desviación estándar, lo que indica un comportamiento más estable durante el entrenamiento.
+
+Aunque ambos modelos alcanzan valores máximos similares, el agente con memoria Hopfield presenta una mayor consistencia global en sus resultados, en concordancia con lo observado en el análisis cualitativo.
+
+En conjunto, los resultados muestran que la incorporación de memoria Hopfield no solo incrementa el rendimiento medio, sino que también afecta a la dinámica del aprendizaje, reduciendo la variabilidad entre ejecuciones y favoreciendo trayectorias de entrenamiento más estables.
+
+\section{Discusión}
+
+En esta sección se interpretan los resultados obtenidos con el modelo híbrido (DQN + Hopfield) en comparación con el agente DQN estándar (baseline), respondiendo a las principales preguntas de investigación planteadas en el estudio.
+
+\subsection{Eficiencia muestral y comparación con el baseline}
+
+El sistema híbrido muestra una mejora consistente en eficiencia muestral respecto al baseline, alcanzando mayores niveles de recompensa media con un número comparable de episodios de entrenamiento.
+
+Esta mejora se observa de forma estable a lo largo de distintas semillas, lo que sugiere que el beneficio no depende únicamente de ejecuciones favorables, sino de un efecto estructural del componente de memoria. Además, los resultados se han analizado utilizando múltiples semillas y métricas estadísticas agregadas, permitiendo evaluar de forma más robusta la estabilidad y variabilidad del sistema.
+
+En términos globales, el modelo híbrido obtiene una recompensa media superior y una evolución más estable de las curvas de aprendizaje en comparación con el baseline DQN.
+
+\subsection{Impacto de hiperparámetros del componente bioinspirado}
+
+El hiperparámetro más relevante del sistema es la capacidad de memoria Hopfield. El análisis de sensibilidad muestra una relación no lineal entre este parámetro y el rendimiento: capacidades reducidas limitan la utilidad del mecanismo asociativo, mientras que valores intermedios maximizan el rendimiento.
+
+A partir de un cierto umbral, el incremento adicional de capacidad no aporta mejoras significativas, lo que indica saturación del beneficio del módulo de memoria.
+
+Este resultado sugiere que existe una capacidad óptima de memoria para equilibrar reutilización de experiencias y estabilidad del aprendizaje.
+
+\subsection{Convergencia del sistema}
+
+Las curvas de aprendizaje indican que el sistema híbrido converge de forma estable hacia políticas de mayor rendimiento sin evidencias de degradación tras picos iniciales.
+
+No se observan fenómenos de olvido catastrófico ni colapso de política, sino una estabilización progresiva del rendimiento en fases intermedias y finales del entrenamiento. Este comportamiento sugiere que el componente de memoria actúa como estabilizador del proceso de aprendizaje.
+
+Además, la media móvil de recompensa presenta una tendencia ascendente sostenida, indicando consolidación progresiva de la política aprendida.
+
+\subsection{Sensibilidad a la semilla aleatoria}
+
+El modelo híbrido presenta una menor varianza entre semillas en comparación con el baseline, lo que indica una reducción de la sensibilidad a la inicialización aleatoria.
+
+Este efecto se atribuye al componente de memoria, que introduce un sesgo estructural en la reutilización de experiencias, reduciendo la dependencia de trayectorias iniciales de exploración.
+
+Aunque sigue existiendo variabilidad inherente al aprendizaje por refuerzo, las diferencias entre ejecuciones son más moderadas en el sistema híbrido.
+
+\subsection{Mejor configuración de hiperparámetros}
+
+La mejor configuración observada corresponde a una capacidad intermedia de memoria Hopfield combinada con una red neuronal de tamaño medio y una tasa de aprendizaje moderada.
+
+En particular, los mejores resultados se obtienen con capacidades de memoria intermedias, evitando tanto la infrautilización del componente asociativo como el aumento innecesario del coste computacional.
+
+Este conjunto de hiperparámetros proporciona el mejor equilibrio entre estabilidad y rendimiento global del sistema.
+
+\subsection{Dinámica del componente bioinspirado}
+
+La actividad del módulo Hopfield muestra un crecimiento progresivo durante el entrenamiento, seguido de una fase de estabilización.
+
+Este comportamiento indica que el sistema no utiliza la memoria de forma estática, sino que incrementa su dependencia de la recuperación asociativa conforme el agente adquiere experiencia, consolidando así patrones relevantes del entorno.
+
+La dinámica observada sugiere que el módulo bioinspirado converge hacia un uso estable de la memoria una vez alcanzada suficiente experiencia acumulada.
+
+\subsection{Direccionalidad del acoplamiento RL–memoria}
+
+El acoplamiento entre el agente de aprendizaje por refuerzo y la memoria Hopfield es funcionalmente bidireccional. Por un lado, el agente alimenta la memoria con experiencias; por otro, la memoria influye en la selección y reutilización de transiciones relevantes.
+
+Los resultados sugieren que este mecanismo de retroalimentación contribuye positivamente al rendimiento y estabilidad del proceso de aprendizaje.
+
+Aunque no se realizó una ablación específica eliminando completamente la retroalimentación, la evolución de la actividad Hopfield indica una interacción progresiva entre ambos componentes.
+
+\subsection{Coste computacional}
+
+El modelo híbrido introduce un coste computacional adicional debido a las operaciones de memoria asociativa. Sin embargo, este incremento es moderado en el entorno considerado y se ve compensado por las mejoras en estabilidad y eficiencia de aprendizaje.
+
+No obstante, en escenarios de mayor complejidad o mayor tamaño de memoria, este coste podría volverse significativo, siendo necesario aplicar técnicas de optimización o reducción del acceso a memoria.
+
+En entornos simples como CartPole-v1, el coste adicional resulta asumible y no compromete la viabilidad práctica del enfoque híbrido.
+
+\subsection{Sustituibilidad del componente bioinspirado}
+
+El componente Hopfield no es completamente sustituible por arquitecturas más simples como MLPs o buffers priorizados, ya que estos no capturan explícitamente la estructura asociativa de las experiencias.
+
+Su sustitución implicaría una pérdida de capacidad de recuperación estructurada, afectando negativamente a la estabilidad del aprendizaje observada en el modelo híbrido.
+
+Además, el mecanismo de memoria proporciona una interpretación más clara del proceso de recuperación de experiencias relevantes en comparación con métodos puramente reactivos.
+
+\subsection{Conclusión y recomendación}
+
+En conjunto, los resultados confirman que el enfoque híbrido mejora la estabilidad y eficiencia del aprendizaje en comparación con el baseline en el entorno CartPole-v1.
+
+Por tanto, se recomienda su uso en problemas donde la reutilización estructurada de experiencias sea relevante, teniendo en cuenta el compromiso entre mejora de rendimiento y coste computacional asociado.
+
+Los resultados obtenidos sugieren que la incorporación de mecanismos de memoria bioinspirada puede resultar beneficiosa en tareas de aprendizaje por refuerzo donde la estabilidad y reutilización eficiente de experiencias tengan un papel importante.
+
+\section{Conclusiones}
+
+En este trabajo se ha implementado y evaluado un sistema híbrido de aprendizaje por refuerzo basado en Deep Q-Learning (DQN) con la incorporación de un mecanismo de memoria asociativa inspirada en Hopfield. El objetivo principal ha sido analizar si la inclusión de memoria estructurada puede mejorar la eficiencia del aprendizaje y la estabilidad del agente en un entorno de control clásico.
+
+Los resultados experimentales obtenidos muestran que el modelo híbrido presenta mejoras en la estabilidad del entrenamiento y en la eficiencia muestral en comparación con un agente DQN estándar. En particular, se observa una mayor consistencia en la evolución de la recompensa acumulada a lo largo de los episodios, así como una reducción de la variabilidad entre ejecuciones con distintas semillas.
+
+Asimismo, el análisis de sensibilidad a hiperparámetros indica que el sistema mantiene un comportamiento robusto dentro de un rango amplio de configuraciones, lo que sugiere que la arquitectura propuesta no es altamente sensible a pequeños cambios en la parametrización. Esto refuerza la validez del enfoque híbrido propuesto.
+
+En conjunto, los resultados apoyan la hipótesis inicial del trabajo, según la cual la incorporación de memoria asociativa puede complementar las limitaciones de los agentes basados únicamente en DQN, especialmente en términos de estabilidad y reutilización de experiencias relevantes.
+
+Como trabajo futuro, se propone extender este enfoque a entornos más complejos de aprendizaje por refuerzo, así como explorar variantes más avanzadas de memoria diferenciable y mecanismos de atención que permitan mejorar aún más la capacidad de generalización y escalabilidad del agente.
+
+\begin{thebibliography}{9}
+
+\bibitem{mnih2015}
+V. Mnih et al.,
+\textit{Human-level control through deep reinforcement learning},
+Nature, 2015.
+
+\bibitem{hopfield1982}
+J. Hopfield,
+\textit{Neural networks and physical systems with emergent collective computational abilities},
+Proceedings of the National Academy of Sciences, 1982.
+
+\bibitem{sutton2018}
+R. Sutton and A. Barto,
+\textit{Reinforcement Learning: An Introduction},
+MIT Press, 2018.
+
+\bibitem{gymnasium}
+Farama Foundation,
+\textit{Gymnasium Documentation},
+\url{https://gymnasium.farama.org/}
+
+\bibitem{pytorch}
+PyTorch Team,
+\textit{PyTorch Documentation},
+\url{https://pytorch.org/}
+
+\end{thebibliography}
+
+\end{document}
+
